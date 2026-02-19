@@ -1,0 +1,17 @@
+{
+  "type": "panel",
+  "slug": "ensera-sheet",
+  "name": "ensera-sheet",
+  "frontend": {
+    "root": "/features/ensera-kanban/frontend",
+    "entry": "./src/entry.tsx",
+    "devPort": 5173
+  },
+  "backend": null,
+  "permissions": [],
+  "sandbox": false,
+  "compilerOptions": {
+    "target": "es2015",
+    "lib": ["es2015", "dom"]
+  }
+}

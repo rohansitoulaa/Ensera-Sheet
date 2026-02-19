@@ -1,0 +1,112 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1.0" />
+    <title>Ensera Sheet</title>
+    <style>
+      html, body { margin: 0; padding: 0; height: 100%; }
+      #root { min-height: 100%; }
+    </style>
+    <link rel="stylesheet" href="style.css">
+  </head>
+  <body>
+    <div id="root"></div>
+
+    <script type="module">
+      import { mount, unmount } from "./entry.js";
+
+      const root = document.getElementById("root");
+      const params = new URLSearchParams(location.search);
+
+      const instanceId = params.get("instanceId") || undefined;
+      const coreOrigin = params.get("coreOrigin") || undefined;
+
+      function postToParent(msg) {
+        window.parent.postMessage(msg, coreOrigin || "*");
+      }
+
+      postToParent({ type: "ENSERA_READY", instanceId });
+
+      let cleanup = null;
+
+      function showError(msg) {
+        root.innerHTML =
+          '<div style="padding:12px;color:#b91c1c;font-family:ui-sans-serif">' +
+          msg +
+          "</div>";
+      }
+
+      function allowed(ev) {
+        if (coreOrigin && ev.origin !== coreOrigin) return false;
+        return true;
+      }
+
+      function normalizeError(e) {
+        const name = e?.name ? String(e.name) : "Error";
+        const message = e?.message ? String(e.message) : String(e);
+        const stack = e?.stack ? String(e.stack) : undefined;
+        const code = e?.code ? String(e.code) : undefined;
+        return { name, message, stack, code };
+      }
+
+      window.addEventListener("message", async (ev) => {
+        if (!allowed(ev)) return;
+
+        const msg = ev.data;
+        if (!msg || typeof msg !== "object") return;
+
+        if (msg.type === "ENSERA_INIT") {
+          if (instanceId && msg.instanceId && msg.instanceId !== instanceId) return;
+
+          const payload = msg.payload || {};
+          const ctx = payload.ctx;
+          const token = payload.token;
+
+          if (!ctx) return showError("Missing ctx from Core");
+
+          try {
+            cleanup?.();
+            cleanup = await mount(root, { ...ctx, token });
+          } catch (e) {
+            showError("Feature crashed on INIT: " + (e?.message || e));
+          }
+          return;
+        }
+
+        if (msg.type === "ENSERA_DISPATCH") {
+          if (instanceId && msg.instanceId && msg.instanceId !== instanceId) return;
+
+          const requestId = msg.requestId;
+          const actionId = msg.actionId;
+          const payload = msg.payload || {};
+
+          if (!requestId || !actionId) return;
+
+          try {
+            const fn = window.__ENSERA_DISPATCH;
+            if (typeof fn !== "function") {
+              throw new Error("No dispatcher found. Did you call attachActionDispatcher and assign window.__ENSERA_DISPATCH?");
+            }
+            const data = await fn(actionId, payload);
+
+            postToParent({ type: "ENSERA_RESULT", requestId, ok: true, data: data ?? null });
+          } catch (e) {
+            postToParent({ type: "ENSERA_RESULT", requestId, ok: false, error: normalizeError(e) });
+          }
+          return;
+        }
+
+        if (msg.type === "ENSERA_SHUTDOWN") {
+          if (instanceId && msg.instanceId && msg.instanceId !== instanceId) return;
+          try {
+            cleanup?.();
+            cleanup = null;
+            await unmount?.();
+          } catch {}
+          return;
+        }
+      });
+    </script>
+  </body>
+</html>

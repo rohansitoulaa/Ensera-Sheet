@@ -1,5 +1,7 @@
 import "dotenv/config";
 import express from "express";
+import helmet from "helmet";
+import cors from "cors";
 
 import {
   pluginAuth,
@@ -11,38 +13,37 @@ import { registerRoutes } from "./routes/index.js";
 
 const app = express();
 
-/**
- * DEV CORS (bulletproof)
- * Fixes: "x-request-id is not allowed by Access-Control-Allow-Headers"
- * Put this FIRST so preflight never touches auth/other middleware.
- */
-app.use((req, res, next) => {
-  const origin = req.header("origin");
-  if (origin) res.header("Access-Control-Allow-Origin", origin);
-  res.header("Vary", "Origin");
+const ALLOWED_ORIGINS = (process.env.CORS_ORIGIN ?? "")
+  .split(",")
+  .map((o) => o.trim())
+  .filter(Boolean);
 
-  res.header(
-    "Access-Control-Allow-Methods",
-    "GET,POST,PUT,PATCH,DELETE,OPTIONS",
-  );
+app.use(helmet());
 
-  // IMPORTANT: include all headers your SDK sends
-  res.header(
-    "Access-Control-Allow-Headers",
-    "Content-Type, Authorization, Accept, X-Request-Id, x-request-id, X-Ensera-Plugin, X-Ensera-Instance, X-Ensera-SDK",
-  );
+app.use(
+  cors({
+    origin: (origin, cb) => {
+      // Allow requests with no origin (server-to-server, curl)
+      if (!origin) return cb(null, true);
+      if (ALLOWED_ORIGINS.includes(origin)) return cb(null, true);
+      cb(new Error(`CORS: origin '${origin}' not allowed`));
+    },
+    methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allowedHeaders: [
+      "Content-Type",
+      "Authorization",
+      "Accept",
+      "X-Request-Id",
+      "x-request-id",
+      "X-Ensera-Plugin",
+      "X-Ensera-Instance",
+      "X-Ensera-SDK",
+    ],
+    exposedHeaders: ["X-Request-Id", "x-request-id"],
+  }),
+);
 
-  // Only needed if you want JS to read them
-  res.header("Access-Control-Expose-Headers", "X-Request-Id, x-request-id");
-
-  // If you ever need cookies:
-  // res.header("Access-Control-Allow-Credentials", "true");
-
-  if (req.method === "OPTIONS") return res.sendStatus(204);
-  next();
-});
-
-app.use(express.json({ limit: "1mb" }));
+app.use(express.json({ limit: "5mb" }));
 
 // Global guardrail: client must never send instanceId
 app.use(forbidClientInstanceId());
